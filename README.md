@@ -1,27 +1,35 @@
 # cpu-z80
 
-Bus-agnostic Zilog Z80 CPU core in Rust (`no_std`), meant for the TI-83
+Bus-agnostic Zilog Z80 CPU core in Rust (`no_std`), built on
+[cpu-bus](https://github.com/leirn/cpu-bus), meant for the TI-83
 family, the Mega Drive sound CPU, the Master System, the ZX Spectrum and
 similar machines.
 
 ## Usage
 
-The host machine implements `Bus`: memory, I/O ports (`IN`/`OUT` get the
-full 16-bit address) and time. Before each machine cycle the CPU calls
-`tick` with its length in T-states (4 for an opcode fetch, 3 for a memory
-access, 4 for I/O), so peripherals can be advanced there.
+The machine implements `cpu_bus::Bus8` (memory and time), `cpu_bus::IoBus`
+(`IN`/`OUT` get the full 16-bit address) and `cpu_z80::Bus` (interrupt
+acknowledge, with a default). Before each machine cycle the CPU calls `tick`
+with its length in T-states (4 for an opcode fetch, 3 for a memory access, 4
+for I/O), so peripherals can be advanced there.
 
 ```rust
+use cpu_z80::cpu_bus::{Bus8, IoBus};
 use cpu_z80::{Bus, Cpu};
 
 struct Machine { ram: [u8; 0x10000] }
 
-impl Bus for Machine {
+impl Bus8 for Machine {
     fn read(&mut self, addr: u16) -> u8 { self.ram[addr as usize] }
     fn write(&mut self, addr: u16, value: u8) { self.ram[addr as usize] = value; }
+}
+
+impl IoBus for Machine {
     fn io_read(&mut self, _port: u16) -> u8 { 0xFF }
     fn io_write(&mut self, _port: u16, _value: u8) {}
 }
+
+impl Bus for Machine {}
 
 let mut machine = Machine { ram: [0; 0x10000] };
 let mut cpu = Cpu::new();

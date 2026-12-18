@@ -239,3 +239,17 @@ impl Cpu {
         self.regs.r = (self.regs.r & 0x80) | (self.regs.r.wrapping_add(1) & 0x7F);
     }
 }
+
+impl<B: Bus> cpu_bus::Cpu<B> for Cpu {
+    fn reset(&mut self, _bus: &mut B) {
+        Cpu::reset(self);
+    }
+
+    fn step(&mut self, bus: &mut B) -> u32 {
+        Cpu::step(self, bus)
+    }
+
+    fn cycles(&self) -> u64 {
+        self.t_states
+    }
+}

@@ -9,6 +9,7 @@
 //!
 //! WZ and the undocumented Q/P latches are not compared yet.
 
+use cpu_z80::cpu_bus::{Bus8, IoBus};
 use cpu_z80::{Bus, Cpu, Registers};
 use serde_json::Value;
 use std::collections::VecDeque;
@@ -21,7 +22,7 @@ struct TestBus {
     t_states: u32,
 }
 
-impl Bus for TestBus {
+impl Bus8 for TestBus {
     fn read(&mut self, addr: u16) -> u8 {
         self.ram[addr as usize]
     }
@@ -30,16 +31,20 @@ impl Bus for TestBus {
         self.ram[addr as usize] = value;
     }
 
+    fn tick(&mut self, t_states: u32) {
+        self.t_states += t_states;
+    }
+}
+
+impl IoBus for TestBus {
     fn io_read(&mut self, _port: u16) -> u8 {
         self.port_reads.pop_front().unwrap_or(0xFF)
     }
 
     fn io_write(&mut self, _port: u16, _value: u8) {}
-
-    fn tick(&mut self, t_states: u32) {
-        self.t_states += t_states;
-    }
 }
+
+impl Bus for TestBus {}
 
 fn field(state: &Value, key: &str) -> u64 {
     state[key]

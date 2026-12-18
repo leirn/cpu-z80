@@ -11,3 +11,4 @@ mod cpu;
 
 pub use bus::Bus;
 pub use cpu::{Cpu, Registers, flags};
+pub use cpu_bus;
