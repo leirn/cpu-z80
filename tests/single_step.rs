@@ -7,7 +7,8 @@
 //! Opcodes that are not implemented yet panic; they are counted apart and
 //! do not fail the run. Only wrong results do.
 //!
-//! WZ and the undocumented Q/P latches are not compared yet.
+//! WZ and Q are compared. The undocumented P latch (set by LD A,I / LD A,R)
+//! is not modelled yet.
 
 use cpu_z80::cpu_bus::{Bus8, IoBus};
 use cpu_z80::{Bus, Cpu, Registers};
@@ -75,6 +76,7 @@ fn registers(state: &Value) -> Registers {
         i: byte("i"),
         r: byte("r"),
         wz: word("wz"),
+        q: byte("q"),
         iff1: field(state, "iff1") != 0,
         iff2: field(state, "iff2") != 0,
         im: byte("im"),
@@ -111,8 +113,7 @@ fn run_one(test: &Value) -> Result<(), String> {
 
     let t_states = cpu.step(&mut bus) as usize;
 
-    let mut want = registers(&test["final"]);
-    want.wz = cpu.regs.wz; // TODO: compare WZ once it is emulated.
+    let want = registers(&test["final"]);
     if cpu.regs != want {
         return Err(format!("registers: got {:?}, want {want:?}", cpu.regs));
     }
@@ -148,7 +149,9 @@ fn single_step_tests() {
 
     panic::set_hook(Box::new(|_| {}));
     let (mut passed, mut failed, mut missing) = (0usize, 0usize, 0usize);
+    let mut failed_files = Vec::new();
     for path in &files {
+        let failed_before = failed;
         let text = fs::read_to_string(path).unwrap();
         let tests: Vec<Value> = serde_json::from_str(&text).unwrap();
         for test in &tests {
@@ -163,6 +166,13 @@ fn single_step_tests() {
                 Err(_) => missing += 1,
             }
         }
+        if failed > failed_before {
+            let name = path.file_stem().unwrap().to_string_lossy().into_owned();
+            failed_files.push(format!("{name} ({})", failed - failed_before));
+        }
+    }
+    if !failed_files.is_empty() {
+        eprintln!("failing files: {}", failed_files.join(", "));
     }
     let _ = panic::take_hook();
     eprintln!("passed {passed}, failed {failed}, not implemented {missing}");

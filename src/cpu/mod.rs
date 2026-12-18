@@ -1,56 +1,10 @@
 use crate::Bus;
 
-/// Flag register (F) bits.
-pub mod flags {
-    pub const C: u8 = 1 << 0;
-    pub const N: u8 = 1 << 1;
-    pub const PV: u8 = 1 << 2;
-    /// Undocumented copy of bit 3 of the result.
-    pub const X: u8 = 1 << 3;
-    pub const H: u8 = 1 << 4;
-    /// Undocumented copy of bit 5 of the result.
-    pub const Y: u8 = 1 << 5;
-    pub const Z: u8 = 1 << 6;
-    pub const S: u8 = 1 << 7;
-}
+mod alu;
+mod decode;
+mod registers;
 
-/// Programmer-visible registers, plus the internal WZ (MEMPTR) register.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct Registers {
-    pub a: u8,
-    pub f: u8,
-    pub b: u8,
-    pub c: u8,
-    pub d: u8,
-    pub e: u8,
-    pub h: u8,
-    pub l: u8,
-    pub af_: u16,
-    pub bc_: u16,
-    pub de_: u16,
-    pub hl_: u16,
-    pub ix: u16,
-    pub iy: u16,
-    pub sp: u16,
-    pub pc: u16,
-    pub i: u8,
-    pub r: u8,
-    pub wz: u16,
-    pub iff1: bool,
-    pub iff2: bool,
-    /// Interrupt mode: 0, 1 or 2.
-    pub im: u8,
-}
-
-impl Registers {
-    pub fn af(&self) -> u16 {
-        u16::from_be_bytes([self.a, self.f])
-    }
-
-    pub fn set_af(&mut self, value: u16) {
-        [self.a, self.f] = value.to_be_bytes();
-    }
-}
+pub use registers::{Registers, flags};
 
 /// Z80 core.
 #[derive(Debug, Clone, Default)]
@@ -61,6 +15,8 @@ pub struct Cpu {
     int_line: bool,
     nmi_pending: bool,
     ei_pending: bool,
+    /// Set when the current instruction changes F, to update Q.
+    flags_written: bool,
 }
 
 impl Cpu {
@@ -84,8 +40,8 @@ impl Cpu {
         self.regs.iff1 = false;
         self.regs.iff2 = false;
         self.regs.im = 0;
-        self.regs.set_af(0xFFFF);
-        self.regs.sp = 0xFFFF;
+        self.regs.set_af(0xffff);
+        self.regs.sp = 0xffff;
         self.halted = false;
         self.ei_pending = false;
     }
@@ -104,6 +60,7 @@ impl Cpu {
     /// number of T-states consumed.
     pub fn step(&mut self, bus: &mut impl Bus) -> u32 {
         let start = self.t_states;
+        self.flags_written = false;
         // No interrupt is accepted right after EI.
         let ei_shadow = core::mem::take(&mut self.ei_pending);
         if self.nmi_pending {
@@ -120,40 +77,8 @@ impl Cpu {
             let opcode = self.fetch_opcode(bus);
             self.execute(bus, opcode);
         }
+        self.regs.q = if self.flags_written { self.regs.f } else { 0 };
         (self.t_states - start) as u32
-    }
-
-    fn execute(&mut self, bus: &mut impl Bus, opcode: u8) {
-        match opcode {
-            // NOP
-            0x00 => {}
-            // EX AF,AF'
-            0x08 => {
-                let af = self.regs.af();
-                self.regs.set_af(self.regs.af_);
-                self.regs.af_ = af;
-            }
-            // LD A,n
-            0x3E => self.regs.a = self.read_imm(bus),
-            // HALT
-            0x76 => self.halted = true,
-            // DI
-            0xF3 => {
-                self.regs.iff1 = false;
-                self.regs.iff2 = false;
-            }
-            // EI
-            0xFB => {
-                self.regs.iff1 = true;
-                self.regs.iff2 = true;
-                self.ei_pending = true;
-            }
-            // TODO: CB, DD, ED and FD prefixes.
-            _ => unimplemented!(
-                "Z80 opcode {opcode:#04x} at {:#06x}",
-                self.regs.pc.wrapping_sub(1)
-            ),
-        }
     }
 
     /// NMI response: 11 T-states, jumps to 0x0066.
@@ -185,16 +110,18 @@ impl Cpu {
             // 19 T-states: vector table at I:data.
             2 => {
                 self.push(bus, self.regs.pc);
-                let addr = u16::from_be_bytes([self.regs.i, data]);
-                let lo = self.read_mem(bus, addr);
-                let hi = self.read_mem(bus, addr.wrapping_add(1));
-                self.regs.pc = u16::from_le_bytes([lo, hi]);
+                let address = u16::from_be_bytes([self.regs.i, data]);
+                let low = self.read_mem(bus, address);
+                let high = self.read_mem(bus, address.wrapping_add(1));
+                self.regs.pc = u16::from_le_bytes([low, high]);
             }
             // TODO: IM 0 executes the instruction put on the bus.
             _ => unimplemented!("IM 0 (data bus {data:#04x})"),
         }
         self.regs.wz = self.regs.pc;
     }
+
+    // ---------------------------------------------------------------- Bus cycles
 
     fn tick(&mut self, bus: &mut impl Bus, t_states: u32) {
         self.t_states += u64::from(t_states);
@@ -210,14 +137,24 @@ impl Cpu {
         opcode
     }
 
-    fn read_mem(&mut self, bus: &mut impl Bus, addr: u16) -> u8 {
+    fn read_mem(&mut self, bus: &mut impl Bus, address: u16) -> u8 {
         self.tick(bus, 3);
-        bus.read(addr)
+        bus.read(address)
     }
 
-    fn write_mem(&mut self, bus: &mut impl Bus, addr: u16, value: u8) {
+    fn write_mem(&mut self, bus: &mut impl Bus, address: u16, value: u8) {
         self.tick(bus, 3);
-        bus.write(addr, value);
+        bus.write(address, value);
+    }
+
+    fn io_read(&mut self, bus: &mut impl Bus, port: u16) -> u8 {
+        self.tick(bus, 4);
+        bus.io_read(port)
+    }
+
+    fn io_write(&mut self, bus: &mut impl Bus, port: u16, value: u8) {
+        self.tick(bus, 4);
+        bus.io_write(port, value);
     }
 
     fn read_imm(&mut self, bus: &mut impl Bus) -> u8 {
@@ -226,17 +163,31 @@ impl Cpu {
         value
     }
 
+    fn read_imm16(&mut self, bus: &mut impl Bus) -> u16 {
+        let low = self.read_imm(bus);
+        let high = self.read_imm(bus);
+        u16::from_le_bytes([low, high])
+    }
+
     fn push(&mut self, bus: &mut impl Bus, value: u16) {
-        let [hi, lo] = value.to_be_bytes();
+        let [high, low] = value.to_be_bytes();
         self.regs.sp = self.regs.sp.wrapping_sub(1);
-        self.write_mem(bus, self.regs.sp, hi);
+        self.write_mem(bus, self.regs.sp, high);
         self.regs.sp = self.regs.sp.wrapping_sub(1);
-        self.write_mem(bus, self.regs.sp, lo);
+        self.write_mem(bus, self.regs.sp, low);
+    }
+
+    fn pop(&mut self, bus: &mut impl Bus) -> u16 {
+        let low = self.read_mem(bus, self.regs.sp);
+        self.regs.sp = self.regs.sp.wrapping_add(1);
+        let high = self.read_mem(bus, self.regs.sp);
+        self.regs.sp = self.regs.sp.wrapping_add(1);
+        u16::from_le_bytes([low, high])
     }
 
     /// R counts M1 cycles on its low 7 bits; bit 7 is kept.
     fn inc_r(&mut self) {
-        self.regs.r = (self.regs.r & 0x80) | (self.regs.r.wrapping_add(1) & 0x7F);
+        self.regs.r = (self.regs.r & 0x80) | (self.regs.r.wrapping_add(1) & 0x7f);
     }
 }
 

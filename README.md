@@ -47,10 +47,30 @@ SST_DIR=path/to/z80/v1 cargo test -- --ignored --nocapture
 
 ## Status
 
-Skeleton: reset, NMI, IM 1 and IM 2, HALT, EI shadow, R register, and the
-`NOP`, `EX AF,AF'`, `LD A,n`, `HALT`, `DI`, `EI` opcodes. Still to do: the
-rest of the unprefixed opcodes, the CB/DD/ED/FD prefixes, IM 0, and the
-WZ/Q internal registers.
+Step 1 of 6 done: the 252 unprefixed opcodes, with exact T-states, every
+flag (undocumented X/Y included) and the internal WZ (MEMPTR) and Q
+registers. They pass all of their SingleStepTests (252,000 tests, comparing
+registers, WZ, Q, memory and T-states).
+
+Also in place: reset, NMI, IM 1 and IM 2, HALT, EI delay, R register.
+
+Next steps:
+
+1. ~~Unprefixed opcodes~~
+2. CB prefix (rotations, shifts, BIT/SET/RES)
+3. ED prefix (16-bit arithmetic, block instructions, I/O, IM, RETI/RETN)
+4. DD/FD prefixes (IX/IY), then DDCB/FDCB
+5. IM 0, interrupt tests
+6. zexdoc/zexall
+
+The code is split as follows:
+
+| File | Content |
+|---|---|
+| `src/cpu/mod.rs` | `Cpu`, `step`, interrupts, bus cycles (M1, memory, I/O) |
+| `src/cpu/registers.rs` | registers, register pairs, flags |
+| `src/cpu/decode.rs` | opcode decoding from the `x/y/z/p/q` bit fields |
+| `src/cpu/alu.rs` | arithmetic, logic, rotations, DAA, SCF/CCF |
 
 ## License
 
