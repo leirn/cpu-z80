@@ -1,0 +1,45 @@
+# cpu-z80
+
+Bus-agnostic Zilog Z80 CPU core in Rust (`no_std`), meant for the TI-83
+family, the Mega Drive sound CPU, the Master System, the ZX Spectrum and
+similar machines.
+
+## Usage
+
+The host machine implements `Bus`: memory, I/O ports (`IN`/`OUT` get the
+full 16-bit address) and time. Before each machine cycle the CPU calls
+`tick` with its length in T-states (4 for an opcode fetch, 3 for a memory
+access, 4 for I/O), so peripherals can be advanced there.
+
+```rust
+use cpu_z80::{Bus, Cpu};
+
+struct Machine { ram: [u8; 0x10000] }
+
+impl Bus for Machine {
+    fn read(&mut self, addr: u16) -> u8 { self.ram[addr as usize] }
+    fn write(&mut self, addr: u16, value: u8) { self.ram[addr as usize] = value; }
+    fn io_read(&mut self, _port: u16) -> u8 { 0xFF }
+    fn io_write(&mut self, _port: u16, _value: u8) {}
+}
+
+let mut machine = Machine { ram: [0; 0x10000] };
+let mut cpu = Cpu::new();
+let t_states = cpu.step(&mut machine);
+```
+
+## Tests
+
+Per-instruction tests come from
+[SingleStepTests/z80](https://github.com/SingleStepTests/z80):
+
+```sh
+SST_DIR=path/to/z80/v1 cargo test -- --ignored --nocapture
+```
+
+## Status
+
+Skeleton: reset, NMI, IM 1 and IM 2, HALT, EI shadow, R register, and the
+`NOP`, `EX AF,AF'`, `LD A,n`, `HALT`, `DI`, `EI` opcodes. Still to do: the
+rest of the unprefixed opcodes, the CB/DD/ED/FD prefixes, IM 0, and the
+WZ/Q internal registers.
