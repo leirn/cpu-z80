@@ -310,7 +310,9 @@ impl Cpu {
                     self.regs.wz = address;
                     self.call(bus, address);
                 }
-                // TODO: DD, ED, FD prefixes (steps 3 and 4)
+                // ED prefix
+                (_, 2) => self.execute_ed(bus),
+                // TODO: DD and FD prefixes (step 4)
                 _ => self.unimplemented(opcode),
             },
             // ALU A,n
@@ -366,7 +368,7 @@ impl Cpu {
     }
 
     /// `rp[p]`: BC, DE, HL, SP.
-    fn rp(&self, index: u8) -> u16 {
+    pub(super) fn rp(&self, index: u8) -> u16 {
         match index {
             0 => self.regs.bc(),
             1 => self.regs.de(),
@@ -375,7 +377,7 @@ impl Cpu {
         }
     }
 
-    fn set_rp(&mut self, index: u8, value: u16) {
+    pub(super) fn set_rp(&mut self, index: u8, value: u16) {
         match index {
             0 => self.regs.set_bc(value),
             1 => self.regs.set_de(value),
@@ -431,7 +433,7 @@ impl Cpu {
         self.regs.pc = address;
     }
 
-    fn ret(&mut self, bus: &mut impl Bus) {
+    pub(super) fn ret(&mut self, bus: &mut impl Bus) {
         self.regs.pc = self.pop(bus);
         self.regs.wz = self.regs.pc;
     }

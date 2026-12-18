@@ -7,7 +7,7 @@ use super::Cpu;
 use super::registers::flags::{C, H, N, PV, S, X, Y, Z};
 
 /// S, Z, Y and X from an 8-bit result.
-fn sz53(value: u8) -> u8 {
+pub(super) fn sz53(value: u8) -> u8 {
     let mut f = value & (S | Y | X);
     if value == 0 {
         f |= Z;
@@ -20,6 +20,15 @@ pub(super) fn sz53p(value: u8) -> u8 {
     let mut f = sz53(value);
     if value.count_ones().is_multiple_of(2) {
         f |= PV;
+    }
+    f
+}
+
+/// S, Y, X from the high byte of a 16-bit result, Z from all of it.
+fn flags16(value: u16) -> u8 {
+    let mut f = (value >> 8) as u8 & (S | Y | X);
+    if value == 0 {
+        f |= Z;
     }
     f
 }
@@ -78,7 +87,7 @@ impl Cpu {
         result
     }
 
-    fn sub8(&mut self, value: u8, carry: bool) -> u8 {
+    pub(super) fn sub8(&mut self, value: u8, carry: bool) -> u8 {
         let a = self.regs.a;
         let difference = a as i16 - value as i16 - carry as i16;
         let result = difference as u8;
@@ -134,6 +143,43 @@ impl Cpu {
             f |= H;
         }
         if sum > 0xffff {
+            f |= C;
+        }
+        self.set_flags(f);
+        result
+    }
+
+    /// ADC HL,rr: S and Z from the 16-bit result, X/Y from its high byte,
+    /// H from bit 11, P/V overflow.
+    pub(super) fn adc16(&mut self, left: u16, right: u16) -> u16 {
+        let sum = left as u32 + right as u32 + (self.regs.f & C) as u32;
+        let result = sum as u16;
+        let mut f = flags16(result);
+        if (left ^ right ^ result) & 0x1000 != 0 {
+            f |= H;
+        }
+        if (left ^ result) & (right ^ result) & 0x8000 != 0 {
+            f |= PV;
+        }
+        if sum > 0xffff {
+            f |= C;
+        }
+        self.set_flags(f);
+        result
+    }
+
+    /// SBC HL,rr: like ADC HL,rr, with N set and borrows.
+    pub(super) fn sbc16(&mut self, left: u16, right: u16) -> u16 {
+        let difference = left as i32 - right as i32 - (self.regs.f & C) as i32;
+        let result = difference as u16;
+        let mut f = flags16(result) | N;
+        if (left ^ right ^ result) & 0x1000 != 0 {
+            f |= H;
+        }
+        if (left ^ right) & (left ^ result) & 0x8000 != 0 {
+            f |= PV;
+        }
+        if difference < 0 {
             f |= C;
         }
         self.set_flags(f);

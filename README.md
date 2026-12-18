@@ -47,11 +47,12 @@ SST_DIR=path/to/z80/v1 cargo test -- --ignored --nocapture
 
 ## Status
 
-Steps 1 and 2 of 6 done: the 252 unprefixed opcodes and the 256 CB
-opcodes (SLL included), with exact T-states, every flag (undocumented X/Y
-included) and the internal WZ (MEMPTR) and Q registers. They pass all of
-their SingleStepTests (508,000 tests, comparing registers, WZ, Q, memory and
-T-states).
+Steps 1 to 3 of 6 done: the 252 unprefixed opcodes, the 256 CB opcodes
+(SLL included) and the ED opcodes, with exact T-states, every flag
+(undocumented X/Y included, and those of repeated block instructions) and
+the internal WZ (MEMPTR) and Q registers. They pass all of their
+SingleStepTests (588,000 tests, comparing registers, WZ, Q, memory and
+T-states). Undefined ED opcodes behave as 8 T-state NOPs.
 
 Also in place: reset, NMI, IM 1 and IM 2, HALT, EI delay, R register.
 
@@ -59,7 +60,7 @@ Next steps:
 
 1. ~~Unprefixed opcodes~~
 2. ~~CB prefix (rotations, shifts, BIT/SET/RES)~~
-3. ED prefix (16-bit arithmetic, block instructions, I/O, IM, RETI/RETN)
+3. ~~ED prefix (16-bit arithmetic, block instructions, I/O, IM, RETI/RETN)~~
 4. DD/FD prefixes (IX/IY), then DDCB/FDCB
 5. IM 0, interrupt tests
 6. zexdoc/zexall
@@ -73,6 +74,7 @@ The code is split as follows:
 | `src/cpu/decode.rs` | opcode decoding from the `x/y/z/p/q` bit fields |
 | `src/cpu/alu.rs` | arithmetic, logic, rotations, DAA, SCF/CCF |
 | `src/cpu/prefix_cb.rs` | CB prefix: rotations and shifts, BIT, RES, SET |
+| `src/cpu/prefix_ed.rs` | ED prefix: ADC/SBC HL, I/O through (C), block instructions, IM, RETI/RETN, I/R, RRD/RLD |
 
 ## License
 

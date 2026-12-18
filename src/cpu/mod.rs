@@ -3,6 +3,7 @@ use crate::Bus;
 mod alu;
 mod decode;
 mod prefix_cb;
+mod prefix_ed;
 mod registers;
 
 pub use registers::{Registers, flags};
