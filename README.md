@@ -38,38 +38,45 @@ let t_states = cpu.step(&mut machine);
 
 ## Tests
 
-Per-instruction tests come from
-[SingleStepTests/z80](https://github.com/SingleStepTests/z80):
+`cargo test` runs the unit tests and the interrupt tests
+(`tests/interrupts.rs`).
 
-```sh
-SST_DIR=path/to/z80/v1 cargo test -- --ignored --nocapture
-```
+The conformance suites are not stored in this repository (they are large,
+and zexdoc/zexall are GPL-2.0). `scripts/fetch-test-data.sh` downloads them
+into `test-data/`, pinned to fixed commits:
+
+- [zexdoc and zexall](https://github.com/agn453/ZEXALL), Frank Cringle's
+  instruction set exercisers. They run as CP/M programs (the runner provides
+  the BDOS calls they use) and check a CRC of every instruction group
+  against a real Z80, documented flags only for zexdoc, all flags for
+  zexall. About a minute each:
+
+  ```sh
+  cargo test --release --test zex -- --ignored --nocapture
+  ```
+
+- [SingleStepTests/z80](https://github.com/SingleStepTests/z80), which
+  compare registers, the internal WZ, Q and P, memory and T-states after
+  each instruction. A subset of 33 files by default, all 1,604 with
+  `SST_ALL=1`:
+
+  ```sh
+  SST_DIR=test-data/sst cargo test --release --test single_step -- --ignored --nocapture
+  ```
+
+CI runs all of the above, with the SingleStepTests subset.
 
 ## Status
 
-Steps 1 to 5 of 6 done: the whole instruction set and interrupts. Unprefixed, CB, ED, DD
-and FD (IX/IY, with the undocumented IXH/IXL/IYH/IYL), DDCB and FDCB
-(including the undocumented copy of the result into a register), with exact
-T-states, every flag (undocumented X/Y included, and those of repeated block
-instructions) and the internal WZ (MEMPTR) and Q registers.
+Complete: the whole instruction set, undocumented opcodes and flags
+included, with exact T-states, and interrupts.
 
-All of SingleStepTests passes: 1,604,000 tests over 1,604 files, comparing
-registers, the internal WZ, Q and P, memory and T-states. Undefined ED
-opcodes behave as 8 T-state NOPs.
-
-Interrupts: NMI, IM 0 (RST from the bus, or any single-byte instruction),
-IM 1, IM 2, the EI delay, HALT, RETN/RETI, and the NMOS bug that clears P/V
-when an interrupt follows LD A,I or LD A,R. `tests/interrupts.rs` covers
-them.
-
-Next steps:
-
-1. ~~Unprefixed opcodes~~
-2. ~~CB prefix (rotations, shifts, BIT/SET/RES)~~
-3. ~~ED prefix (16-bit arithmetic, block instructions, I/O, IM, RETI/RETN)~~
-4. ~~DD/FD prefixes (IX/IY), then DDCB/FDCB~~
-5. ~~IM 0, interrupt tests~~
-6. zexdoc/zexall
+- zexdoc and zexall pass.
+- All of SingleStepTests passes: 1,604,000 tests over 1,604 files.
+  Undefined ED opcodes behave as 8 T-state NOPs.
+- Interrupts: NMI, IM 0 (RST from the bus, or any single-byte instruction),
+  IM 1, IM 2, the EI delay, HALT, RETN/RETI, and the NMOS bug that clears
+  P/V when an interrupt follows LD A,I or LD A,R.
 
 The code is split as follows:
 

@@ -19,3 +19,20 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
+
+  # zexdoc and zexall, and a subset of SingleStepTests
+  # (see scripts/fetch-test-data.sh).
+  conformance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v4
+        with:
+          path: test-data
+          key: test-data-${{ hashFiles('scripts/fetch-test-data.sh') }}
+      - run: scripts/fetch-test-data.sh
+      - name: SingleStepTests
+        run: SST_DIR=test-data/sst cargo test --release --test single_step -- --ignored --nocapture
+      - name: zexdoc and zexall
+        run: cargo test --release --test zex -- --ignored --nocapture --test-threads 2
