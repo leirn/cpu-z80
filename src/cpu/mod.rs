@@ -8,6 +8,16 @@ mod registers;
 
 pub use registers::{Registers, flags};
 
+/// Which register stands for HL in the current instruction: HL, or IX/IY
+/// after a DD/FD prefix.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Index {
+    #[default]
+    Hl,
+    Ix,
+    Iy,
+}
+
 /// Z80 core.
 #[derive(Debug, Clone, Default)]
 pub struct Cpu {
@@ -19,6 +29,8 @@ pub struct Cpu {
     ei_pending: bool,
     /// Set when the current instruction changes F, to update Q.
     flags_written: bool,
+    /// HL, IX or IY for the current instruction.
+    index: Index,
 }
 
 impl Cpu {
@@ -121,6 +133,71 @@ impl Cpu {
             _ => unimplemented!("IM 0 (data bus {data:#04x})"),
         }
         self.regs.wz = self.regs.pc;
+    }
+
+    /// After a DD or FD prefix: the next opcode uses IX or IY in place of
+    /// HL. Another DD/FD replaces the previous prefix, ED ignores it, CB
+    /// starts a DDCB/FDCB instruction.
+    fn execute_indexed(&mut self, bus: &mut impl Bus, mut index: Index) {
+        // The prefix behaves as an instruction that leaves F alone: Q is
+        // cleared before the next opcode (seen by SCF/CCF).
+        self.regs.q = 0;
+        loop {
+            let opcode = self.fetch_opcode(bus);
+            match opcode {
+                0xdd => index = Index::Ix,
+                0xfd => index = Index::Iy,
+                0xed => {
+                    self.execute_ed(bus);
+                    break;
+                }
+                _ => {
+                    self.index = index;
+                    if opcode == 0xcb {
+                        self.execute_indexed_cb(bus);
+                    } else {
+                        self.execute(bus, opcode);
+                    }
+                    self.index = Index::Hl;
+                    break;
+                }
+            }
+        }
+    }
+
+    /// HL, IX or IY, depending on the prefix.
+    fn hl_reg(&self) -> u16 {
+        match self.index {
+            Index::Hl => self.regs.hl(),
+            Index::Ix => self.regs.ix,
+            Index::Iy => self.regs.iy,
+        }
+    }
+
+    fn set_hl_reg(&mut self, value: u16) {
+        match self.index {
+            Index::Hl => self.regs.set_hl(value),
+            Index::Ix => self.regs.ix = value,
+            Index::Iy => self.regs.iy = value,
+        }
+    }
+
+    /// Address of the `(HL)` operand: HL, or `(IX+d)` / `(IY+d)` after a
+    /// prefix, which reads the displacement and takes 5 internal T-states.
+    fn memory_operand(&mut self, bus: &mut impl Bus) -> u16 {
+        if self.index == Index::Hl {
+            return self.regs.hl();
+        }
+        let offset = self.read_imm(bus);
+        self.tick(bus, 5);
+        self.indexed_address(offset)
+    }
+
+    /// IX+d or IY+d, also loaded into WZ.
+    fn indexed_address(&mut self, offset: u8) -> u16 {
+        let address = self.hl_reg().wrapping_add(offset as i8 as u16);
+        self.regs.wz = address;
+        address
     }
 
     // ---------------------------------------------------------------- Bus cycles

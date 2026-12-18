@@ -47,12 +47,15 @@ SST_DIR=path/to/z80/v1 cargo test -- --ignored --nocapture
 
 ## Status
 
-Steps 1 to 3 of 6 done: the 252 unprefixed opcodes, the 256 CB opcodes
-(SLL included) and the ED opcodes, with exact T-states, every flag
-(undocumented X/Y included, and those of repeated block instructions) and
-the internal WZ (MEMPTR) and Q registers. They pass all of their
-SingleStepTests (588,000 tests, comparing registers, WZ, Q, memory and
-T-states). Undefined ED opcodes behave as 8 T-state NOPs.
+Steps 1 to 4 of 6 done: the whole instruction set. Unprefixed, CB, ED, DD
+and FD (IX/IY, with the undocumented IXH/IXL/IYH/IYL), DDCB and FDCB
+(including the undocumented copy of the result into a register), with exact
+T-states, every flag (undocumented X/Y included, and those of repeated block
+instructions) and the internal WZ (MEMPTR) and Q registers.
+
+All of SingleStepTests passes: 1,604,000 tests over 1,604 files, comparing
+registers, WZ, Q, memory and T-states. Undefined ED opcodes behave as
+8 T-state NOPs.
 
 Also in place: reset, NMI, IM 1 and IM 2, HALT, EI delay, R register.
 
@@ -61,7 +64,7 @@ Next steps:
 1. ~~Unprefixed opcodes~~
 2. ~~CB prefix (rotations, shifts, BIT/SET/RES)~~
 3. ~~ED prefix (16-bit arithmetic, block instructions, I/O, IM, RETI/RETN)~~
-4. DD/FD prefixes (IX/IY), then DDCB/FDCB
+4. ~~DD/FD prefixes (IX/IY), then DDCB/FDCB~~
 5. IM 0, interrupt tests
 6. zexdoc/zexall
 
@@ -69,11 +72,11 @@ The code is split as follows:
 
 | File | Content |
 |---|---|
-| `src/cpu/mod.rs` | `Cpu`, `step`, interrupts, bus cycles (M1, memory, I/O) |
+| `src/cpu/mod.rs` | `Cpu`, `step`, interrupts, DD/FD prefixes (`Index`: HL, IX or IY), bus cycles (M1, memory, I/O) |
 | `src/cpu/registers.rs` | registers, register pairs, flags |
 | `src/cpu/decode.rs` | opcode decoding from the `x/y/z/p/q` bit fields |
 | `src/cpu/alu.rs` | arithmetic, logic, rotations, DAA, SCF/CCF |
-| `src/cpu/prefix_cb.rs` | CB prefix: rotations and shifts, BIT, RES, SET |
+| `src/cpu/prefix_cb.rs` | CB prefix: rotations and shifts, BIT, RES, SET; DDCB/FDCB |
 | `src/cpu/prefix_ed.rs` | ED prefix: ADC/SBC HL, I/O through (C), block instructions, IM, RETI/RETN, I/R, RRD/RLD |
 
 ## License

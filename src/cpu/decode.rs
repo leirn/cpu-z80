@@ -11,8 +11,8 @@
 //! I/O access 4; the extra internal cycles are ticked where the real CPU
 //! spends them.
 
-use super::Cpu;
 use super::registers::flags::{C, PV, S, Z};
+use super::{Cpu, Index};
 use crate::Bus;
 
 impl Cpu {
@@ -64,10 +64,10 @@ impl Cpu {
                 } else {
                     // ADD HL,rr
                     self.tick(bus, 7);
-                    let hl = self.regs.hl();
+                    let hl = self.hl_reg();
                     self.regs.wz = hl.wrapping_add(1);
                     let result = self.add16(hl, self.rp(p));
-                    self.regs.set_hl(result);
+                    self.set_hl_reg(result);
                 }
             }
             (0, 2) => match (q, p) {
@@ -84,8 +84,9 @@ impl Cpu {
                 // LD (nn),HL
                 (0, 2) => {
                     let address = self.read_imm16(bus);
-                    self.write_mem(bus, address, self.regs.l);
-                    self.write_mem(bus, address.wrapping_add(1), self.regs.h);
+                    let [high, low] = self.hl_reg().to_be_bytes();
+                    self.write_mem(bus, address, low);
+                    self.write_mem(bus, address.wrapping_add(1), high);
                     self.regs.wz = address.wrapping_add(1);
                 }
                 // LD (nn),A
@@ -107,8 +108,9 @@ impl Cpu {
                 // LD HL,(nn)
                 (_, 2) => {
                     let address = self.read_imm16(bus);
-                    self.regs.l = self.read_mem(bus, address);
-                    self.regs.h = self.read_mem(bus, address.wrapping_add(1));
+                    let low = self.read_mem(bus, address);
+                    let high = self.read_mem(bus, address.wrapping_add(1));
+                    self.set_hl_reg(u16::from_le_bytes([low, high]));
                     self.regs.wz = address.wrapping_add(1);
                 }
                 // LD A,(nn)
@@ -132,7 +134,7 @@ impl Cpu {
             // INC r / DEC r
             (0, 4 | 5) => {
                 if y == 6 {
-                    let address = self.regs.hl();
+                    let address = self.memory_operand(bus);
                     let value = self.read_mem(bus, address);
                     self.tick(bus, 1);
                     let result = if z == 4 {
@@ -153,10 +155,18 @@ impl Cpu {
             }
             // LD r,n
             (0, 6) => {
-                let value = self.read_imm(bus);
-                if y == 6 {
+                if y == 6 && self.index != Index::Hl {
+                    // LD (IX+d),n: the displacement comes before n
+                    let offset = self.read_imm(bus);
+                    let value = self.read_imm(bus);
+                    self.tick(bus, 2);
+                    let address = self.indexed_address(offset);
+                    self.write_mem(bus, address, value);
+                } else if y == 6 {
+                    let value = self.read_imm(bus);
                     self.write_mem(bus, self.regs.hl(), value);
                 } else {
+                    let value = self.read_imm(bus);
                     self.set_reg(y, value);
                 }
             }
@@ -171,16 +181,18 @@ impl Cpu {
             // ---------------------------------------------------------- x = 1
             // HALT (in place of LD (HL),(HL))
             (1, 6) if y == 6 => self.halted = true,
-            // LD r,r'
+            // LD r,r'. With a memory operand, H and L stay H and L even
+            // after a prefix: LD H,(IX+d) loads H.
             (1, _) => {
-                let value = if z == 6 {
-                    self.read_mem(bus, self.regs.hl())
+                if z == 6 {
+                    let address = self.memory_operand(bus);
+                    let value = self.read_mem(bus, address);
+                    self.set_reg_plain(y, value);
+                } else if y == 6 {
+                    let address = self.memory_operand(bus);
+                    self.write_mem(bus, address, self.reg_plain(z));
                 } else {
-                    self.reg(z)
-                };
-                if y == 6 {
-                    self.write_mem(bus, self.regs.hl(), value);
-                } else {
+                    let value = self.reg(z);
                     self.set_reg(y, value);
                 }
             }
@@ -189,7 +201,8 @@ impl Cpu {
             // ALU A,r
             (2, _) => {
                 let value = if z == 6 {
-                    self.read_mem(bus, self.regs.hl())
+                    let address = self.memory_operand(bus);
+                    self.read_mem(bus, address)
                 } else {
                     self.reg(z)
                 };
@@ -221,11 +234,11 @@ impl Cpu {
                     (self.regs.bc_, self.regs.de_, self.regs.hl_) = (bc, de, hl);
                 }
                 // JP (HL)
-                (_, 2) => self.regs.pc = self.regs.hl(),
+                (_, 2) => self.regs.pc = self.hl_reg(),
                 // LD SP,HL
                 _ => {
                     self.tick(bus, 2);
-                    self.regs.sp = self.regs.hl();
+                    self.regs.sp = self.hl_reg();
                 }
             },
             // JP cc,nn: WZ is loaded even when the jump is not taken
@@ -265,11 +278,12 @@ impl Cpu {
                     let low = self.read_mem(bus, sp);
                     let high = self.read_mem(bus, sp.wrapping_add(1));
                     self.tick(bus, 1);
-                    self.write_mem(bus, sp.wrapping_add(1), self.regs.h);
-                    self.write_mem(bus, sp, self.regs.l);
+                    let [h, l] = self.hl_reg().to_be_bytes();
+                    self.write_mem(bus, sp.wrapping_add(1), h);
+                    self.write_mem(bus, sp, l);
                     self.tick(bus, 2);
                     let value = u16::from_le_bytes([low, high]);
-                    self.regs.set_hl(value);
+                    self.set_hl_reg(value);
                     self.regs.wz = value;
                 }
                 // EX DE,HL
@@ -310,10 +324,12 @@ impl Cpu {
                     self.regs.wz = address;
                     self.call(bus, address);
                 }
+                // DD prefix: IX
+                (_, 1) => self.execute_indexed(bus, Index::Ix),
                 // ED prefix
                 (_, 2) => self.execute_ed(bus),
-                // TODO: DD and FD prefixes (step 4)
-                _ => self.unimplemented(opcode),
+                // FD prefix: IY
+                _ => self.execute_indexed(bus, Index::Iy),
             },
             // ALU A,n
             (3, 6) => {
@@ -330,18 +346,33 @@ impl Cpu {
         }
     }
 
-    fn unimplemented(&self, opcode: u8) -> ! {
-        unimplemented!(
-            "Z80 opcode {opcode:#04x} at {:#06x}",
-            self.regs.pc.wrapping_sub(1)
-        )
-    }
-
     // ---------------------------------------------------------------- Operands
 
-    /// `r[z]`: B, C, D, E, H, L, (HL), A. (HL) is handled by the callers,
-    /// since it costs a memory access.
+    /// `r[z]`: B, C, D, E, H, L, (HL), A. After a DD/FD prefix, H and L
+    /// stand for the high and low halves of IX/IY (undocumented). (HL) is
+    /// handled by the callers, since it costs a memory access.
     pub(super) fn reg(&self, index: u8) -> u8 {
+        match (index, self.index) {
+            (4, Index::Ix) => (self.regs.ix >> 8) as u8,
+            (5, Index::Ix) => self.regs.ix as u8,
+            (4, Index::Iy) => (self.regs.iy >> 8) as u8,
+            (5, Index::Iy) => self.regs.iy as u8,
+            _ => self.reg_plain(index),
+        }
+    }
+
+    pub(super) fn set_reg(&mut self, index: u8, value: u8) {
+        match (index, self.index) {
+            (4, Index::Ix) => self.regs.ix = (self.regs.ix & 0x00ff) | (value as u16) << 8,
+            (5, Index::Ix) => self.regs.ix = (self.regs.ix & 0xff00) | value as u16,
+            (4, Index::Iy) => self.regs.iy = (self.regs.iy & 0x00ff) | (value as u16) << 8,
+            (5, Index::Iy) => self.regs.iy = (self.regs.iy & 0xff00) | value as u16,
+            _ => self.set_reg_plain(index, value),
+        }
+    }
+
+    /// `r[z]` ignoring any prefix: H and L are always H and L.
+    pub(super) fn reg_plain(&self, index: u8) -> u8 {
         match index {
             0 => self.regs.b,
             1 => self.regs.c,
@@ -354,7 +385,7 @@ impl Cpu {
         }
     }
 
-    pub(super) fn set_reg(&mut self, index: u8, value: u8) {
+    pub(super) fn set_reg_plain(&mut self, index: u8, value: u8) {
         match index {
             0 => self.regs.b = value,
             1 => self.regs.c = value,
@@ -372,7 +403,7 @@ impl Cpu {
         match index {
             0 => self.regs.bc(),
             1 => self.regs.de(),
-            2 => self.regs.hl(),
+            2 => self.hl_reg(),
             _ => self.regs.sp,
         }
     }
@@ -381,7 +412,7 @@ impl Cpu {
         match index {
             0 => self.regs.set_bc(value),
             1 => self.regs.set_de(value),
-            2 => self.regs.set_hl(value),
+            2 => self.set_hl_reg(value),
             _ => self.regs.sp = value,
         }
     }

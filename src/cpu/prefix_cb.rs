@@ -46,6 +46,33 @@ impl Cpu {
         }
     }
 
+    /// DDCB d op / FDCB d op: the displacement comes before the opcode,
+    /// which is read as data (no M1, R not incremented). The operation is
+    /// always on (IX+d); for z != 6 the result is also copied into r[z]
+    /// (undocumented). 23 T-states, 20 for BIT.
+    pub(super) fn execute_indexed_cb(&mut self, bus: &mut impl Bus) {
+        let offset = self.read_imm(bus);
+        let opcode = self.read_imm(bus);
+        self.tick(bus, 2);
+        let x = opcode >> 6;
+        let y = (opcode >> 3) & 7;
+        let z = opcode & 7;
+
+        let address = self.indexed_address(offset);
+        let value = self.read_mem(bus, address);
+        self.tick(bus, 1);
+        if x == 1 {
+            // BIT y,(IX+d): X and Y come from the high byte of IX+d
+            self.bit(y, value, (address >> 8) as u8);
+            return;
+        }
+        let result = self.cb_operation(x, y, value);
+        self.write_mem(bus, address, result);
+        if z != 6 {
+            self.set_reg_plain(z, result);
+        }
+    }
+
     /// Rotation/shift, RES or SET (`x` = 0, 2, 3) of `value`.
     fn cb_operation(&mut self, x: u8, y: u8, value: u8) -> u8 {
         match x {
