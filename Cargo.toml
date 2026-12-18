@@ -5,6 +5,7 @@ edition = "2024"
 description = "Bus-agnostic Zilog Z80 CPU core"
 repository = "https://github.com/leirn/cpu-z80"
 readme = "README.md"
+license = "MIT OR Apache-2.0"
 keywords = ["emulator", "z80", "cpu", "megadrive", "ti-83"]
 categories = ["emulators", "no-std"]
 

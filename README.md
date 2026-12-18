@@ -43,3 +43,17 @@ Skeleton: reset, NMI, IM 1 and IM 2, HALT, EI shadow, R register, and the
 `NOP`, `EX AF,AF'`, `LD A,n`, `HALT`, `DI`, `EI` opcodes. Still to do: the
 rest of the unprefixed opcodes, the CB/DD/ED/FD prefixes, IM 0, and the
 WZ/Q internal registers.
+
+## License
+
+Licensed under either of
+
+- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
+- MIT license ([LICENSE-MIT](LICENSE-MIT))
+
+at your option.
+
+Unless you explicitly state otherwise, any contribution intentionally
+submitted for inclusion in the work by you, as defined in the Apache-2.0
+license, shall be dual licensed as above, without any additional terms or
+conditions.
