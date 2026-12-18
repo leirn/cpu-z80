@@ -243,8 +243,8 @@ impl Cpu {
                     self.regs.wz = address;
                     self.regs.pc = address;
                 }
-                // TODO: CB prefix (step 2)
-                1 => self.unimplemented(opcode),
+                // CB prefix
+                1 => self.execute_cb(bus),
                 // OUT (n),A
                 2 => {
                     let n = self.read_imm(bus);
@@ -339,7 +339,7 @@ impl Cpu {
 
     /// `r[z]`: B, C, D, E, H, L, (HL), A. (HL) is handled by the callers,
     /// since it costs a memory access.
-    fn reg(&self, index: u8) -> u8 {
+    pub(super) fn reg(&self, index: u8) -> u8 {
         match index {
             0 => self.regs.b,
             1 => self.regs.c,
@@ -352,7 +352,7 @@ impl Cpu {
         }
     }
 
-    fn set_reg(&mut self, index: u8, value: u8) {
+    pub(super) fn set_reg(&mut self, index: u8, value: u8) {
         match index {
             0 => self.regs.b = value,
             1 => self.regs.c = value,

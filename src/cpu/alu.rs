@@ -16,7 +16,7 @@ fn sz53(value: u8) -> u8 {
 }
 
 /// S, Z, Y, X, and P/V as parity (set when the number of 1 bits is even).
-fn sz53p(value: u8) -> u8 {
+pub(super) fn sz53p(value: u8) -> u8 {
     let mut f = sz53(value);
     if value.count_ones().is_multiple_of(2) {
         f |= PV;

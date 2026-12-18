@@ -2,6 +2,7 @@ use crate::Bus;
 
 mod alu;
 mod decode;
+mod prefix_cb;
 mod registers;
 
 pub use registers::{Registers, flags};
