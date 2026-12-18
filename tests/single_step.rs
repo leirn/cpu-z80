@@ -7,8 +7,7 @@
 //! Opcodes that are not implemented yet panic; they are counted apart and
 //! do not fail the run. Only wrong results do.
 //!
-//! WZ and Q are compared. The undocumented P latch (set by LD A,I / LD A,R)
-//! is not modelled yet.
+//! The internal WZ, Q and P are compared too.
 
 use cpu_z80::cpu_bus::{Bus8, IoBus};
 use cpu_z80::{Bus, Cpu, Registers};
@@ -77,6 +76,7 @@ fn registers(state: &Value) -> Registers {
         r: byte("r"),
         wz: word("wz"),
         q: byte("q"),
+        p: field(state, "p") != 0,
         iff1: field(state, "iff1") != 0,
         iff2: field(state, "iff2") != 0,
         im: byte("im"),

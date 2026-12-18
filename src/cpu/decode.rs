@@ -337,12 +337,7 @@ impl Cpu {
                 self.alu(y, value);
             }
             // RST p
-            _ => {
-                self.tick(bus, 1);
-                self.push(bus, self.regs.pc);
-                self.regs.pc = u16::from(y) * 8;
-                self.regs.wz = self.regs.pc;
-            }
+            _ => self.rst(bus, y * 8),
         }
     }
 

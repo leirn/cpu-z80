@@ -97,6 +97,7 @@ impl Cpu {
                 // LD A,I / LD A,R: P/V is IFF2
                 2 | 3 => {
                     self.tick(bus, 1);
+                    self.ld_a_ir = true;
                     self.regs.a = if y == 2 { self.regs.i } else { self.regs.r };
                     let mut f = sz53(self.regs.a) | (self.regs.f & C);
                     if self.regs.iff2 {

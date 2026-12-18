@@ -12,8 +12,9 @@ pub mod flags {
     pub const S: u8 = 1 << 7;
 }
 
-/// Programmer-visible registers, plus two internal ones that leak into the
-/// undocumented X/Y flags: WZ (also called MEMPTR) and Q.
+/// Programmer-visible registers, plus the internal state that software can
+/// observe: WZ (also called MEMPTR) and Q leak into the X/Y flags, P into
+/// P/V when an interrupt follows LD A,I or LD A,R.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Registers {
     pub a: u8,
@@ -39,6 +40,9 @@ pub struct Registers {
     /// F as set by the last instruction if it changed the flags, else 0.
     /// Used by SCF and CCF for X/Y.
     pub q: u8,
+    /// Set when the last instruction was LD A,I or LD A,R: if a maskable
+    /// interrupt is accepted right after it, P/V is cleared (NMOS bug).
+    pub p: bool,
     pub iff1: bool,
     pub iff2: bool,
     /// Interrupt mode: 0, 1 or 2.

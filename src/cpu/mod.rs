@@ -31,6 +31,8 @@ pub struct Cpu {
     flags_written: bool,
     /// HL, IX or IY for the current instruction.
     index: Index,
+    /// Set by LD A,I / LD A,R, to update P.
+    ld_a_ir: bool,
 }
 
 impl Cpu {
@@ -75,6 +77,7 @@ impl Cpu {
     pub fn step(&mut self, bus: &mut impl Bus) -> u32 {
         let start = self.t_states;
         self.flags_written = false;
+        self.ld_a_ir = false;
         // No interrupt is accepted right after EI.
         let ei_shadow = core::mem::take(&mut self.ei_pending);
         if self.nmi_pending {
@@ -92,6 +95,7 @@ impl Cpu {
             self.execute(bus, opcode);
         }
         self.regs.q = if self.flags_written { self.regs.f } else { 0 };
+        self.regs.p = self.ld_a_ir;
         (self.t_states - start) as u32
     }
 
@@ -108,30 +112,46 @@ impl Cpu {
 
     /// Maskable interrupt response.
     fn int(&mut self, bus: &mut impl Bus) {
+        // NMOS bug: right after LD A,I / LD A,R, P/V (which holds IFF2) is
+        // cleared, as if IFF2 had been read after the acknowledge.
+        if self.regs.p {
+            self.regs.f &= !flags::PV;
+        }
         self.halted = false;
         self.regs.iff1 = false;
         self.regs.iff2 = false;
         self.inc_r();
         // Interrupt acknowledge cycle: M1 with two wait states.
-        self.tick(bus, 7);
+        self.tick(bus, 6);
         let data = bus.interrupt_ack();
         match self.regs.im {
             // 13 T-states: RST 38h.
-            1 => {
-                self.push(bus, self.regs.pc);
-                self.regs.pc = 0x0038;
-            }
+            1 => self.rst(bus, 0x38),
             // 19 T-states: vector table at I:data.
             2 => {
+                self.tick(bus, 1);
                 self.push(bus, self.regs.pc);
                 let address = u16::from_be_bytes([self.regs.i, data]);
                 let low = self.read_mem(bus, address);
                 let high = self.read_mem(bus, address.wrapping_add(1));
                 self.regs.pc = u16::from_le_bytes([low, high]);
+                self.regs.wz = self.regs.pc;
             }
-            // TODO: IM 0 executes the instruction put on the bus.
-            _ => unimplemented!("IM 0 (data bus {data:#04x})"),
+            // IM 0: the device puts an instruction on the data bus, almost
+            // always an RST (13 T-states; 0xFF from a floating bus is
+            // RST 38h). Other single-byte instructions are executed as is;
+            // the operands of a multi-byte one would be read from memory,
+            // not from the device.
+            _ if data & 0xc7 == 0xc7 => self.rst(bus, data & 0x38),
+            _ => self.execute(bus, data),
         }
+    }
+
+    /// Push PC and jump to `address`, with the internal T-state of RST.
+    fn rst(&mut self, bus: &mut impl Bus, address: u8) {
+        self.tick(bus, 1);
+        self.push(bus, self.regs.pc);
+        self.regs.pc = u16::from(address);
         self.regs.wz = self.regs.pc;
     }
 
